@@ -1,0 +1,184 @@
+#!/usr/bin/env perl
+# ARA 331 — agente de teoria da informação (Perl 5.38, só o core).
+# Uso: bin/ara331 [demo|--version|entropia|huffman|shannon-fano|hamming|canal|serve]
+use strict;
+use warnings;
+
+use FindBin qw($Bin);
+use lib "$Bin/../lib";
+
+use ARA331::Demo qw(demo_texto);
+use ARA331::Entropia qw(entropia entropia_binaria entropia_texto);
+use ARA331::Huffman qw(
+    frequencias construir_arvore codigos comprimento_medio eficiencia
+    kraft codificar shannon_fano
+);
+use ARA331::Codigos qw(
+    hamming_codificar hamming_corrigir hamming_decodificar
+    paridade distancia_hamming taxa_hamming
+);
+use ARA331::Canal qw(capacidade_bsc entropia_markov);
+use ARA331::Web qw(servidor);
+
+my $VERSAO = 'ARA 331 1.0.0';
+
+sub uso {
+    print STDERR <<'USO';
+Uso: bin/ara331 <comando> [argumentos]
+
+Comandos:
+  demo                  mostra a demonstração do ARA 331
+  --version             mostra a versão
+  entropia [texto]      entropia de Shannon do texto (padrão: ABRACADABRA)
+  huffman [texto]       códigos de Huffman do texto
+  shannon-fano [texto]  códigos de Shannon-Fano do texto
+  hamming 1011          codifica 4 bits em Hamming(7,4)
+  hamming --corrige 0110111
+                        corrige 1 bit errado numa palavra de 7 bits
+  hamming --decodifica 0110011
+                        decodifica uma palavra de 7 bits
+  canal [p]             capacidade do canal binário simétrico
+  serve [--port 3310]   sobe o servidor web local
+USO
+    return 1;
+}
+
+sub f6 { return sprintf( "%.6f", $_[0] ); }
+
+sub mostra_huffman {
+    my ( $texto, $titulo ) = @_;
+    my $freq = frequencias($texto);
+    my $arv  = construir_arvore($freq);
+    my $cod  = codigos($arv);
+    my $h    = entropia_texto($texto);
+    my $l    = comprimento_medio( $cod, $freq );
+    print "$titulo — \"$texto\"\n";
+    for my $s ( sort keys %$cod ) {
+        print "  $s: $cod->{$s}\n";
+    }
+    print "  comprimento médio: " . f6($l) . " bits/símbolo\n";
+    print "  entropia: " . f6($h) . " bits/símbolo\n";
+    printf "  eficiência: %.2f%%\n", 100 * eficiencia( $h, $l );
+    print "  Kraft: " . f6( kraft($cod) ) . "\n";
+    print "  codificado: " . codificar( $texto, $cod ) . "\n";
+    return 1;
+}
+
+sub main {
+    my @args = @ARGV;
+
+    if ( !@args ) {
+        uso();
+        return 1;
+    }
+
+    my $cmd = shift @args;
+
+    if ( $cmd eq '--version' ) {
+        print "$VERSAO\n";
+        return 0;
+    }
+    if ( $cmd eq 'demo' ) {
+        print demo_texto();
+        return 0;
+    }
+    if ( $cmd eq 'entropia' ) {
+        my $texto = $args[0] // 'ABRACADABRA';
+        my $freq  = frequencias($texto);
+        print "texto: $texto\n";
+        print "tamanho: " . length($texto) . " símbolos\n";
+        print "alfabeto: " . scalar( keys %$freq ) . " símbolos\n";
+        print "entropia: " . f6( entropia_texto($texto) ) . " bits/símbolo\n";
+        return 0;
+    }
+    if ( $cmd eq 'huffman' ) {
+        my $texto = $args[0] // 'ABRACADABRA';
+        mostra_huffman( $texto, 'Huffman' );
+        return 0;
+    }
+    if ( $cmd eq 'shannon-fano' ) {
+        my $texto = $args[0] // 'ABRACADABRA';
+        my $freq  = frequencias($texto);
+        my $cod   = shannon_fano($freq);
+        my $h     = entropia_texto($texto);
+        my $l     = comprimento_medio( $cod, $freq );
+        print "Shannon-Fano — \"$texto\"\n";
+        for my $s ( sort keys %$cod ) {
+            print "  $s: $cod->{$s}\n";
+        }
+        print "  comprimento médio: " . f6($l) . " bits/símbolo\n";
+        print "  entropia: " . f6($h) . " bits/símbolo\n";
+        printf "  eficiência: %.2f%%\n", 100 * eficiencia( $h, $l );
+        print "  Kraft: " . f6( kraft($cod) ) . "\n";
+        my $ch = comprimento_medio(
+            codigos( construir_arvore($freq) ), $freq );
+        print "  Huffman, para comparar: " . f6($ch) . " bits/símbolo\n";
+        return 0;
+    }
+    if ( $cmd eq 'hamming' ) {
+        if ( @args == 1 && $args[0] =~ /^[01]{4}$/ ) {
+            my $palavra = hamming_codificar( $args[0] );
+            print "$args[0] -> $palavra\n";
+            print "taxa: 4/7 = " . f6( taxa_hamming() ) . "\n";
+            print "distância mínima: 3 (corrige 1 erro, detecta 2)\n";
+            return 0;
+        }
+        if ( @args == 2 && $args[0] eq '--corrige' && $args[1] =~ /^[01]{7}$/ ) {
+            my ( $corr, $pos ) = hamming_corrigir( $args[1] );
+            if ( $pos == 0 ) {
+                print "$args[1]: sem erro\n";
+            }
+            else {
+                print "$args[1] (erro no bit $pos) -> $corr (corrigido)\n";
+            }
+            return 0;
+        }
+        if ( @args == 2 && $args[0] eq '--decodifica' && $args[1] =~ /^[01]{7}$/ ) {
+            my ( $dados, $pos ) = hamming_decodificar( $args[1] );
+            print "$args[1] decodifica para $dados";
+            print " (corrigido o bit $pos)" if $pos;
+            print "\n";
+            return 0;
+        }
+        print STDERR "erro: uso: bin/ara331 hamming 1011 | "
+            . "hamming --corrige 0110111 | hamming --decodifica 0110011\n";
+        return 1;
+    }
+    if ( $cmd eq 'canal' ) {
+        if ( @args == 1 ) {
+            return 1 unless $args[0] =~ /^(0(\.\d+)?|1(\.0+)?)$/;
+            print "p = $args[0]: C = " . f6( capacidade_bsc( $args[0] + 0 ) ) . " bits\n";
+            return 0;
+        }
+        if ( !@args ) {
+            print "Canal binário simétrico: C = 1 - H(p)\n";
+            for my $p ( 0, 0.05, 0.1, 0.2, 0.25, 0.5 ) {
+                printf "  p = %.2f: C = %s bits\n", $p, f6( capacidade_bsc($p) );
+            }
+            my ( $hm, $pi0, $pi1 ) = entropia_markov( 0.9, 0.8 );
+            print "fonte de Markov (0.9/0.2): H = " . f6($hm) . " bits/símbolo\n";
+            print "  estacionária: pi = (" . f6($pi0) . ", " . f6($pi1) . ")\n";
+            return 0;
+        }
+        print STDERR "erro: uso: bin/ara331 canal [p]\n";
+        return 1;
+    }
+    if ( $cmd eq 'serve' ) {
+        my $porta = 3310;
+        if ( @args == 2 && $args[0] eq '--port' && $args[1] =~ /^\d+$/ ) {
+            $porta = $args[1];
+        }
+        elsif (@args) {
+            print STDERR "erro: uso: bin/ara331 serve [--port 3310]\n";
+            return 1;
+        }
+        servidor($porta);
+        return 0;
+    }
+
+    print STDERR "erro: comando desconhecido: $cmd\n";
+    uso();
+    return 1;
+}
+
+exit main();
