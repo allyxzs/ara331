@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão do Perl
+        run: perl -v
+      - name: Build
+        run: make build
+      - name: Testes
+        run: make test
+      - name: Demo
+        run: ./bin/ara331 demo
+      - name: Versão
+        run: ./bin/ara331 --version
