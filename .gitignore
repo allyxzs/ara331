@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*.bak
+*.swp
+cover_db/
