@@ -1,3 +1,4 @@
+# Linguagem principal: Perl.
 # Entropia.pm — entropia de Shannon e medidas de informação (em bits).
 #
 # ARA 331 — Teoria da Informação, por allyxzs.
